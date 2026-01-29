@@ -1,0 +1,38 @@
+name: Sync upstream repo
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * *"   # 每天 UTC 03:00
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout github_sync
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.CROSSON_APP_ID }}
+          private-key: ${{ secrets.CROSSON_APP_PRIVATE_KEY }}
+
+      - name: Configure git identity
+        run: |
+          git config user.name "crosson-agent"
+          git config user.email "crosson-agent@users.noreply.github.com"
+
+      - name: Sync from upstream
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          git remote add upstream https://github.com/ComposioHQ/awesome-claude-skills.git || true
+          git fetch upstream
+          git checkout main
+          git merge upstream/master --allow-unrelated-histories || true
+          git push https://x-access-token:${GH_TOKEN}@github.com/ounahuaxue/github_sync.git main
