@@ -27,12 +27,38 @@ jobs:
           git config user.name "crosson-agent"
           git config user.email "crosson-agent@users.noreply.github.com"
 
-      - name: Sync from upstream
+      - name: Sync upstream into subdir (git subtree)
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          git remote add upstream https://github.com/ComposioHQ/awesome-claude-skills.git || true
-          git fetch upstream
-          git checkout main
-          git merge upstream/master --allow-unrelated-histories || true
-          git push https://x-access-token:${GH_TOKEN}@github.com/ounahuaxue/github_sync.git main
+          set -e
+
+          UPSTREAM_REPO="https://github.com/ComposioHQ/awesome-claude-skills.git"
+          UPSTREAM_DIR="upstreams/awesome-claude-skills"
+
+          # 使用 GitHub App token 推送
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/ounahuaxue/github_sync.git"
+
+          # 添加上游 remote
+          git remote add upstream "${UPSTREAM_REPO}" 2>/dev/null || true
+          git fetch upstream --tags
+
+          # 自动识别上游默认分支（main/master）
+          if git show-ref --quiet refs/remotes/upstream/main; then
+            UPSTREAM_BRANCH="main"
+          elif git show-ref --quiet refs/remotes/upstream/master; then
+            UPSTREAM_BRANCH="master"
+          else
+            echo "Cannot find upstream main/master branch"
+            exit 1
+          fi
+
+          # 第一次：subtree add；后续：subtree pull
+          if [ -d "${UPSTREAM_DIR}" ]; then
+            git subtree pull --prefix="${UPSTREAM_DIR}" upstream "${UPSTREAM_BRANCH}" -m "sync: subtree pull ${UPSTREAM_BRANCH}"
+          else
+            mkdir -p "$(dirname "${UPSTREAM_DIR}")"
+            git subtree add  --prefix="${UPSTREAM_DIR}" upstream "${UPSTREAM_BRANCH}" -m "sync: subtree add ${UPSTREAM_BRANCH}"
+          fi
+
+          git push origin main
