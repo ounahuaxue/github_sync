@@ -27,38 +27,27 @@ jobs:
           git config user.name "crosson-agent"
           git config user.email "crosson-agent@users.noreply.github.com"
 
-      - name: Sync upstream into subdir (git subtree)
+      - name: Mirror upstream into subdir (rsync)
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          set -e
+          set -euo pipefail
 
           UPSTREAM_REPO="https://github.com/ComposioHQ/awesome-claude-skills.git"
           UPSTREAM_DIR="upstreams/awesome-claude-skills"
 
-          # 使用 GitHub App token 推送
+          # 用 App token 推送回你自己的仓库
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/ounahuaxue/github_sync.git"
 
-          # 添加上游 remote
-          git remote add upstream "${UPSTREAM_REPO}" 2>/dev/null || true
-          git fetch upstream --tags
+          # 1) 拉上游到临时目录（只需要最新版本）
+          rm -rf /tmp/upstream
+          git clone --depth 1 "${UPSTREAM_REPO}" /tmp/upstream
 
-          # 自动识别上游默认分支（main/master）
-          if git show-ref --quiet refs/remotes/upstream/main; then
-            UPSTREAM_BRANCH="main"
-          elif git show-ref --quiet refs/remotes/upstream/master; then
-            UPSTREAM_BRANCH="master"
-          else
-            echo "Cannot find upstream main/master branch"
-            exit 1
-          fi
+          # 2) 确保目标子目录存在，并“镜像覆盖”它
+          mkdir -p "${UPSTREAM_DIR}"
+          rsync -a --delete /tmp/upstream/ "${UPSTREAM_DIR}/"
 
-          # 第一次：subtree add；后续：subtree pull
-          if [ -d "${UPSTREAM_DIR}" ]; then
-            git subtree pull --prefix="${UPSTREAM_DIR}" upstream "${UPSTREAM_BRANCH}" -m "sync: subtree pull ${UPSTREAM_BRANCH}"
-          else
-            mkdir -p "$(dirname "${UPSTREAM_DIR}")"
-            git subtree add  --prefix="${UPSTREAM_DIR}" upstream "${UPSTREAM_BRANCH}" -m "sync: subtree add ${UPSTREAM_BRANCH}"
-          fi
-
+          # 3) 提交&推送（无变化就不提交）
+          git add -A
+          git commit -m "sync: mirror awesome-claude-skills" || echo "No changes"
           git push origin main
